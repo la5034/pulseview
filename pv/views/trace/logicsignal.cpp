@@ -26,6 +26,7 @@
 
 #include <QApplication>
 #include <QFormLayout>
+#include <QLabel>
 #include <QToolBar>
 
 #include "logicsignal.hpp"
@@ -559,6 +560,56 @@ void LogicSignal::populate_popup_form(QWidget *parent, QFormLayout *form)
 		if (session_.get_capture_state() != Session::Stopped)
 			for (QAction* action : trigger_bar_->findChildren<QAction*>())  // clazy:exclude=range-loop
 				action->setEnabled(false);
+
+		/*
+		 * A device with a non-empty SR_CONF_TRIGGER_PATTERN may well
+		 * IGNORE the per-channel trigger: the two are different trigger
+		 * sources and a driver has to pick one. The Hantek LA5034 driver
+		 * gives the pattern precedence and emits sr_warn() to say so,
+		 * which nobody sees. Leaving these buttons live then makes them
+		 * look functional while doing nothing - the worst of both.
+		 *
+		 * Grey them out and say why, in the one place the user is
+		 * actually looking when they wonder why nothing happened.
+		 */
+		QString pattern;
+		if (session_.device()) {
+			const auto sr_dev = session_.device()->device();
+			try {
+				if (sr_dev->config_check(ConfigKey::TRIGGER_PATTERN,
+						Capability::GET)) {
+					const Glib::VariantBase v =
+						sr_dev->config_get(ConfigKey::TRIGGER_PATTERN);
+					pattern = QString::fromStdString(
+						Glib::VariantBase::cast_dynamic<
+							Glib::Variant<Glib::ustring>>(v).get());
+				}
+			} catch (const sigrok::Error&) {
+				/* device does not offer it, or refused: leave enabled */
+			}
+		}
+
+		if (!pattern.trimmed().isEmpty()) {
+			const QString why = tr(
+				"Ignored: the device is using its trigger pattern "
+				"\"%1\" instead.\nClear it to use per-channel "
+				"triggers.").arg(pattern);
+			for (QAction* action : trigger_bar_->findChildren<QAction*>()) {  // clazy:exclude=range-loop
+				action->setEnabled(false);
+				action->setToolTip(why);
+			}
+			trigger_bar_->setToolTip(why);
+			form->addRow(tr("Trigger"), trigger_bar_);
+			QLabel *note = new QLabel(
+				tr("overridden by trigger pattern"), parent);
+			note->setWordWrap(true);
+			QFont f = note->font();
+			f.setItalic(true);
+			note->setFont(f);
+			note->setToolTip(why);
+			form->addRow(QString(), note);
+			return;
+		}
 
 		form->addRow(tr("Trigger"), trigger_bar_);
 	}

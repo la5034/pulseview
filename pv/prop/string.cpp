@@ -101,7 +101,21 @@ void String::commit()
 		return;
 
 	QByteArray ba = line_edit_->text().toLocal8Bit();
-	setter_(Glib::Variant<ustring>::create(ba.data()));
+
+	// A driver is entitled to REJECT a value, and a free-form string field
+	// guarantees it will see invalid ones: this is wired to textEdited, so
+	// the setter runs on every keystroke and sees every prefix of what the
+	// user is typing. Without this catch the first rejected prefix throws
+	// sigrok::Error straight through the Qt event loop and terminates
+	// PulseView - typing "range:..." into a validating driver killed it on
+	// the leading 'r'. Every getter path in this file already guards the
+	// same way.
+	try {
+		setter_(Glib::Variant<ustring>::create(ba.data()));
+	} catch (const sigrok::Error &e) {
+		qWarning() << tr("Setting config key %1 to \"%2\" resulted in %3")
+			.arg(name_, line_edit_->text(), e.what());
+	}
 }
 
 void String::on_text_edited(const QString&)

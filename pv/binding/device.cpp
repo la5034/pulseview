@@ -26,6 +26,8 @@
 #include <pv/prop/bool.hpp>
 #include <pv/prop/enum.hpp>
 #include <pv/prop/int.hpp>
+#include <pv/prop/string.hpp>
+#include <pv/prop/triggerpattern.hpp>
 
 #include <libsigrokcxx/libsigrokcxx.hpp>
 
@@ -46,6 +48,8 @@ using sigrok::Error;
 using pv::prop::Bool;
 using pv::prop::Enum;
 using pv::prop::Int;
+using pv::prop::String;
+using pv::prop::TriggerPattern;
 using pv::prop::Property;
 
 namespace pv {
@@ -146,6 +150,21 @@ Device::Device(shared_ptr<sigrok::Configurable> configurable) :
 				bind_int(descr, "", "", pair<int64_t, int64_t>(1, 500), get, set);
 			break;
 
+		case SR_CONF_TRIGGER_PATTERN:
+			// A free-form trigger specification. Devices whose trigger
+			// hardware is richer than sigrok's per-channel match model
+			// (ranges, durations, OR between trigger banks) have no other
+			// way to express it, and without this the key is silently
+			// dropped by the default case below - it never reaches the UI
+			// even though sigrok-cli can set it.
+			// A builder, not a plain text field: the grammar is rich
+			// enough that typing it is a barrier. See
+			// prop/triggerpattern.cpp - LA5034-specific, hence a fork
+			// rather than a patch, because this key's syntax belongs to
+			// the driver.
+			bind_trigger_pattern(descr, "", get, set);
+			break;
+
 		case SR_CONF_AVG_SAMPLES:
 			if (capabilities.count(Capability::LIST))
 				bind_enum(descr, "", key, capabilities, get, set, print_averages);
@@ -164,6 +183,22 @@ void Device::bind_bool(const QString &name, const QString &desc,
 {
 	assert(configurable_);
 	properties_.push_back(shared_ptr<Property>(new Bool(
+		name, desc, getter, setter)));
+}
+
+void Device::bind_trigger_pattern(const QString &name, const QString &desc,
+	Property::Getter getter, Property::Setter setter)
+{
+	assert(configurable_);
+	properties_.push_back(shared_ptr<Property>(new TriggerPattern(
+		name, desc, getter, setter)));
+}
+
+void Device::bind_string(const QString &name, const QString &desc,
+	Property::Getter getter, Property::Setter setter)
+{
+	assert(configurable_);
+	properties_.push_back(shared_ptr<Property>(new String(
 		name, desc, getter, setter)));
 }
 
